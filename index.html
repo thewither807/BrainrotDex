@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brainrotdex ULTRA PRO FULL</title>
+
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;font-family:Arial}
+
+    body{
+      background:#0f172a;
+      color:white;
+      padding:20px;
+    }
+
+    h1{
+      text-align:center;
+      font-size:3rem;
+      margin-bottom:10px;
+    }
+
+    .hud{
+      display:flex;
+      justify-content:center;
+      gap:15px;
+      margin-bottom:15px;
+      flex-wrap:wrap;
+      font-size:18px;
+      align-items:center;
+    }
+
+    .reset{
+      padding:8px 12px;
+      border:none;
+      border-radius:10px;
+      background:#ef4444;
+      color:white;
+      cursor:pointer;
+      font-weight:bold;
+    }
+
+    .lock-btn{
+      padding:8px 12px;
+      border:none;
+      border-radius:10px;
+      background:#f59e0b;
+      color:white;
+      cursor:pointer;
+      font-weight:bold;
+      transition: 0.2s;
+    }
+    
+    .lock-btn:disabled{
+      background:#9ca3af;
+      cursor:not-allowed;
+    }
+
+    .topbar{
+      display:flex;
+      justify-content:center;
+      margin-bottom:15px;
+    }
+
+    input{
+      padding:12px;
+      width:320px;
+      border:none;
+      border-radius:10px;
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(240px,1fr));
+      gap:18px;
+    }
+
+    .card{
+      background:#1e293b;
+      border-radius:18px;
+      overflow:hidden;
+      box-shadow:0 0 12px rgba(0,0,0,0.4);
+      transition:0.2s;
+    }
+
+    .card:hover{transform:scale(1.03)}
+
+    .card img{
+      width:100%;
+      height:220px;
+      object-fit:cover;
+    }
+
+    .content{padding:14px}
+
+    .name{font-size:1.2rem;font-weight:bold}
+    .rarity{margin-top:5px;font-weight:bold;opacity:0.9}
+    .money{margin-top:5px;color:#4ade80}
+
+    /* Style pour les boutons des cartes */
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .btn {
+      padding:8px;
+      border:none;
+      border-radius:10px;
+      background:#22c55e;
+      color:white;
+      font-weight:bold;
+      cursor:pointer;
+      flex: 1; /* Prend tout l'espace restant */
+    }
+
+    .btn-remove {
+      background:#ef4444; /* Rouge */
+      flex: 0 0 40px; /* Taille fixe pour le bouton moins */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+    }
+
+    .btn-remove:disabled {
+      background: #7f1d1d;
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .loading{text-align:center;margin-top:40px;font-size:1.5rem}
+  </style>
+</head>
+<body>
+
+<h1>🧠 Brainrotdex ULTRA PRO FULL</h1>
+
+<div class="hud">
+  💰 <span id="coins">0</span>
+  🧠 <span id="count">0</span>
+  ⚡ <span id="income">0</span>/s
+  <button id="lockBtn" class="lock-btn" onclick="startLock()">🔒 Lock</button>
+  <button class="reset" onclick="resetGame()">🔄 Reset</button>
+</div>
+
+<div class="topbar">
+  <input id="search" placeholder="Rechercher un Brainrot..." />
+</div>
+
+<div id="loading" class="loading">Chargement de TOUT le wiki...</div>
+<div id="grid" class="grid"></div>
+
+<script>
+const API = "https://stealabrainrot.fandom.com/api.php";
+
+let brainrots = [];
+let owned = JSON.parse(localStorage.getItem("owned") || "[]");
+let coins = Number(localStorage.getItem("coins") || 0);
+
+const grid = document.getElementById("grid");
+const loading = document.getElementById("loading");
+const search = document.getElementById("search");
+
+const coinsUI = document.getElementById("coins");
+const countUI = document.getElementById("count");
+const incomeUI = document.getElementById("income");
+
+// --- LOGIQUE DU BOUTON LOCK ---
+let lockTimer = null;
+function startLock() {
+  const btn = document.getElementById("lockBtn");
+  const audio = new Audio("song.m4a"); // Mis à jour avec .m4a !
+  let timeLeft = 30;
+
+  btn.disabled = true;
+  btn.textContent = `🔒 Locked (${timeLeft}s)`;
+
+  lockTimer = setInterval(() => {
+    timeLeft--;
+    btn.textContent = `🔒 Locked (${timeLeft}s)`;
+
+    if (timeLeft <= 0) {
+      clearInterval(lockTimer);
+      btn.textContent = `🔊 Son en cours...`;
+      
+      audio.play().catch(e => console.log("Erreur de lecture audio : ", e));
+
+      setTimeout(() => {
+        btn.textContent = `🔒 Lock`;
+        btn.disabled = false;
+      }, 5000);
+    }
+  }, 1000);
+}
+// ------------------------------
+
+function format(n){
+  if(n >= 1e9) return (n/1e9).toFixed(2)+"B";
+  if(n >= 1e6) return (n/1e6).toFixed(2)+"M";
+  if(n >= 1e3) return (n/1e3).toFixed(2)+"K";
+  return Math.floor(n);
+}
+
+function parseMoney(text){
+  if(!text) return null;
+  text = text.toLowerCase();
+
+  let m = text.match(/(\d+(?:\.\d+)?)(\s?m|\s?k|\s?b)/i);
+  if(m){
+    let v = parseFloat(m[1]);
+    let s = (m[2]||"").trim();
+    if(s=="k") v*=1e3;
+    if(s=="m") v*=1e6;
+    if(s=="b") v*=1e9;
+    return v;
+  }
+
+  m = text.match(/(\d+(?:\.\d+)?)\s*(million|billion|thousand)/i);
+  if(m){
+    let v = parseFloat(m[1]);
+    let w = m[2];
+    if(w=="thousand") v*=1e3;
+    if(w=="million") v*=1e6;
+    if(w=="billion") v*=1e9;
+    return v;
+  }
+
+  m = text.match(/(\d+(?:\.\d+)?)/);
+  return m ? parseFloat(m[1]) : null;
+}
+
+function rarity(name){
+  name = name.toLowerCase();
+  if(name.includes("bombardiro")) return "legendary";
+  if(name.includes("tralalero")) return "mythic";
+  if(name.includes("tung")) return "epic";
+  if(name.includes("secret")) return "secret";
+  return "common";
+}
+
+function baseIncome(r){
+  const m={common:1,rare:5,epic:25,legendary:120,mythic:600,secret:3000};
+  return m[r]||1;
+}
+
+async function img(t){
+  const r = await fetch(`${API}?action=query&titles=${encodeURIComponent(t)}&prop=pageimages&pithumbsize=300&format=json&origin=*`);
+  const d = await r.json();
+  return Object.values(d.query.pages)[0].thumbnail?.source || "https://upload.wikimedia.org/wikipedia/commons/1/14/No_Image_Available.jpg";
+}
+
+async function fetchCategory(cat){
+  let all=[];
+  let cmcontinue=null;
+
+  do{
+    let url = `${API}?action=query&list=categorymembers&cmtitle=${cat}&cmlimit=50&format=json&origin=*`;
+    if(cmcontinue) url += `&cmcontinue=${cmcontinue}`;
+
+    const res = await fetch(url);
+    const data = await res.json();
+
+    all = all.concat(data.query.categorymembers);
+    cmcontinue = data.continue?.cmcontinue;
+
+  }while(cmcontinue);
+
+  return all;
+}
+
+async function fetchAll(){
+  const cats = [
+    "Category:Brainrots",
+    "Category:Secret_Brainrots",
+    "Category:Event_Brainrots"
+  ];
+
+  let all=[];
+
+  for(const c of cats){
+    const r = await fetchCategory(c);
+    all = all.concat(r);
+  }
+
+  const map = new Map();
+  all.forEach(x => map.set(x.title, x));
+  return [...map.values()];
+}
+
+async function build(t){
+  const r = await fetch(`${API}?action=parse&page=${encodeURIComponent(t)}&prop=wikitext&format=json&origin=*`);
+  const d = await r.json();
+
+  const txt = d.parse?.wikitext?.["*"] || "";
+
+  const get = (k)=>{
+    const m = txt.match(new RegExp(`\\|\\s*${k}\\s*=\\s*([^\\n\\|]+)`,"i"));
+    return m ? m[1].replace(/\[\[|\]\]/g,"") : null;
+  };
+
+  const raw = parseMoney(get("money")||get("income")||get("cost"));
+  const rty = rarity(t);
+
+  return {
+    name:t,
+    image:await img(t),
+    rarity:rty,
+    income:Number(raw)||baseIncome(rty)
+  };
+}
+
+function add(b){
+  let f=owned.find(x=>x.name===b.name);
+  if(f) f.qty++;
+  else owned.push({...b,qty:1});
+  save();update();
+}
+
+// Nouvelle fonction pour retirer un brainrot
+function remove(b){
+  let index = owned.findIndex(x => x.name === b.name);
+  if(index !== -1){
+    if(owned[index].qty > 1){
+      owned[index].qty--; // On en enlève un
+    } else {
+      owned.splice(index, 1); // Si on n'en a plus qu'un, on le supprime de l'inventaire
+    }
+    save(); update();
+  }
+}
+
+function save(){
+  localStorage.setItem("owned",JSON.stringify(owned));
+  localStorage.setItem("coins",coins);
+}
+
+function totalIncome(){
+  return owned.reduce((a,b)=>a+(b.income*(b.qty||1)),0);
+}
+
+function update(){
+  coinsUI.textContent=format(coins);
+  countUI.textContent=owned.length; // Affiche le nombre d'espèces différentes possédées
+  incomeUI.textContent=format(totalIncome());
+  render(brainrots);
+}
+
+function render(list){
+  let t = search.value.toLowerCase();
+  grid.innerHTML="";
+
+  list.filter(b=>b.name.toLowerCase().includes(t)).forEach(b=>{
+
+    let o = owned.find(x=>x.name===b.name);
+    let q = o?o.qty:0;
+
+    let div = document.createElement("div");
+    div.className="card";
+
+    // Si on a 0 de quantité, on grise/désactive le bouton moins
+    let minusBtnHTML = q > 0 
+      ? `<button class="btn btn-remove">➖</button>` 
+      : `<button class="btn btn-remove" disabled>➖</button>`;
+
+    div.innerHTML = `
+      <img src="${b.image}"/>
+      <div class="content">
+        <div class="name">${b.name}</div>
+        <div class="rarity">⭐ ${b.rarity}</div>
+        <div class="money">💰 ${format(b.income)}/s × ${q}</div>
+        <div class="btn-group">
+          ${minusBtnHTML}
+          <button class="btn btn-add">➕ Ajouter</button>
+        </div>
+      </div>
+    `;
+
+    // Attacher les événements aux deux boutons
+    div.querySelector(".btn-add").onclick = ()=>add(b);
+    
+    let minusBtn = div.querySelector(".btn-remove");
+    if(!minusBtn.disabled){
+      minusBtn.onclick = ()=>remove(b);
+    }
+    
+    grid.appendChild(div);
+  });
+}
+
+function resetGame(){
+  if(confirm("Reset total ?")){
+    owned=[];
+    coins=0;
+    save();update();
+  }
+}
+
+setInterval(()=>{
+  coins += totalIncome();
+  update();save();
+},1000);
+
+search.addEventListener("input",()=>render(brainrots));
+
+(async()=>{
+  let list = await fetchAll();
+  brainrots = await Promise.all(list.map(b=>build(b.title)));
+  loading.style.display="none";
+  render(brainrots);
+  update();
+})();
+</script>
+
+</body>
+</html>
